@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+        <loc>https://mdgaziur001.me/blog/</loc>
+    </url>
+    <url>
+        <loc>https://mdgaziur001.me/blog/0xfun-ctf-pixel-rehab-writeup/</loc>
+        <lastmod>2026-02-22T02:06:24.017Z</lastmod>
+    </url>
+    <url>
+        <loc>https://mdgaziur001.me/blog/first-step-towards-context-switching/</loc>
+        <lastmod>2023-01-25T15:14:04.235Z</lastmod>
+    </url>
+    <url>
+        <loc>https://mdgaziur001.me/blog/introduction/</loc>
+        <lastmod>2022-11-15T10:36:21.996Z</lastmod>
+    </url>
+    <url>
+        <loc>https://mdgaziur001.me/blog/writing-a-vmm-hypervisor-01/</loc>
+        <lastmod>2026-12-26T10:12:46.265Z</lastmod>
+    </url>
+</urlset>

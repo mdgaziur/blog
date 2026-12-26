@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html;charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    
+        <meta property="twitter:image" content="https://mdgaziur001.me/blog/images/base_banner.png" />
+        <meta property="og:image" content="https://mdgaziur001.me/blog/images/base_banner.png" />
+    
+
+    <title>Writing a type-2 hypervisor to kill 3 birds with one stone - Part 01 | mdgaziur001/blog</title>
+
+    <link rel="stylesheet" href="https://mdgaziur001.me/blog/main.css" />
+
+    <!-- Inter font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap" rel="stylesheet">
+
+    <!-- JetBrains Mono font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap" rel="stylesheet">
+
+    <!-- KaTeX Setup -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css" integrity="sha384-Wsr4Nh3yrvMf2KCebJchRJoVo1gTU6kcP05uRSh5NV3sj9+a8IomuJoQzf3sMq4T" crossorigin="anonymous">
+
+    <!-- The loading of KaTeX is deferred to speed up page rendering -->
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.js" integrity="sha384-+W9OcrYK2/bD7BmUAk+xeFAyKp0QjyRQUCxeU31dfyTt/FrPsUgaBTLLkVf33qWt" crossorigin="anonymous"></script>
+
+    <!-- To automatically render math in text elements, include the auto-render extension: -->
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous"
+            onload="renderMathInElement(document.body);"></script>
+</head>
+<body>
+    <div class="main-container">
+        <nav class="main-nav">
+            <h1>
+                <a style="color: white;" href="/">mdgaziur001</a>
+                /
+                <a style="color: white;" href="/blog">blog</a>
+            </h1>
+            <p>My ramblings about tech, life and other stuff.</p>
+        </nav>
+        
+<main class="post-container">
+    <article class="post">
+        <header>
+            <h1>Writing a type-2 hypervisor to kill 3 birds with one stone - Part 01</h1>
+            <p>6 minute reading time</p>
+            <p>Posted at: December 26, 2026 • 10:12 AM</p>
+        </header>
+        <div class="post-content">
+            <p>Hello there! It's been a long time since I've written my last blog. I've been very busy with this new software engineering
+job I got, and a <a rel="noopener external" target="_blank" href="https://axcerus.com">startup</a> I've been trying to build with a bunch of friends. Time management has been
+a big issue for me, so I was kind of struggling to manage time to work on hobby projects and writing blogs. Still, I tried
+my best to find time whenever I can, to work on projects that <strong>recharge my soul</strong> and quench my thirst for the voyage
+of learning low level details of computers.</p>
+<p>This project is my attempt to kill three birds with one stone: learn Swift, learn how macOS and its frameworks work, and get
+my hands dirty with ARM64 (AArch64) at the lowest level.</p>
+<p>So, about a year and a half ago, I got myself a MacBook (M4 Pro). I was a long time Linux user before that (Arch btw!).
+Switching to macOS was a mixed bag for me. I liked the UI and overall UX. But, how it worked under the hood, and how to
+write programs for it using Swift, and how to use Xcode were unknown to me. To be honest, I still don't know most of the
+things about how macOS works under the hood, but I am slowly grasping the idea.</p>
+<p>Sometime ago, I read this fantastic article on hypervisors written by Tim Wiederhake called
+<a rel="noopener external" target="_blank" href="https://twied.github.io/2026/10/09/a-fistful-of-ioctls.html">A fistful of ioctls</a>. That article got me interested in
+hypervisors and how they work. I thought it'd be a great idea to make a type-2 hypervisor (technically a VMM) for macOS
+using the toolings it provides. So I decided to create one with Swift and <code>Hypervisor.framework</code>.</p>
+<p>There are two frameworks Apple provides to work with VMs:</p>
+<ul>
+<li>Hypervisor.framework: provides bare metal building blocks—closest to KVM in spirit.</li>
+<li>Virtualization.framework: provides high level Swift/Objective-C API to run full macOS/Linux VMs with VirtIO, Rosetta, etc.</li>
+</ul>
+<p>I wanted to go the bare metal route, to learn low level details of VMMs. So, I chose <code>Hypervisor.framework</code>, spun
+up an empty Xcode project and added the following entitlement to the project:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="xml"><span class="giallo-l"><span style="color: #9CABCA;">&lt;?</span><span style="color: #E6C384;">xml</span><span style="color: #957FB8;"> version=</span><span style="color: #98BB6C;">&quot;1.0&quot;</span><span style="color: #957FB8;"> encoding=</span><span style="color: #98BB6C;">&quot;UTF-8&quot;</span><span style="color: #9CABCA;">?&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">&lt;!</span><span style="color: #957FB8;">DOCTYPE</span><span style="color: #FF5D62;"> plist</span><span style="color: #E6C384;"> PUBLIC &quot;-//Apple//DTD PLIST 1.0//EN&quot; &quot;http://www.apple.com/DTDs/PropertyList-1.0.dtd&quot;</span><span style="color: #9CABCA;">&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">&lt;</span><span style="color: #E6C384;">plist</span><span style="color: #957FB8;"> version=</span><span style="color: #98BB6C;">&quot;1.0&quot;</span><span style="color: #9CABCA;">&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">&lt;</span><span style="color: #E6C384;">dict</span><span style="color: #9CABCA;">&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">	&lt;</span><span style="color: #E6C384;">key</span><span style="color: #9CABCA;">&gt;</span><span>com.apple.security.hypervisor</span><span style="color: #9CABCA;">&lt;/</span><span style="color: #E6C384;">key</span><span style="color: #9CABCA;">&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">	&lt;</span><span style="color: #E6C384;">true</span><span style="color: #9CABCA;">/&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">&lt;/</span><span style="color: #E6C384;">dict</span><span style="color: #9CABCA;">&gt;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">&lt;/</span><span style="color: #E6C384;">plist</span><span style="color: #9CABCA;">&gt;</span></span></code></pre>
+<p>Apple's security model requires us to declare that we will use the hypervisor framework. If we don't do this, every attempt
+at initializing the framework fails.</p>
+<p>With that set, we can test this with the following code:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #FFA066;">import</span><span style="color: #7AA89F;"> Foundation</span></span>
+<span class="giallo-l"><span style="color: #FFA066;">import</span><span style="color: #7AA89F;"> Hypervisor</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">func</span><span style="color: #7E9CD8;"> runVM</span><span style="color: #9CABCA;">() {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    let</span><span> r </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> hv_vm_create</span><span style="color: #9CABCA;">(</span><span style="color: #FFA066;">nil</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    guard</span><span> r </span><span style="color: #E6C384;">==</span><span> HV_SUCCESS </span><span style="color: #957FB8;">else</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">        print</span><span style="color: #9CABCA;">(</span><span style="color: #98BB6C;">&quot;Failed to create VM with error: </span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">r</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        return</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    defer</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        let</span><span> r </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> hv_vm_destroy</span><span style="color: #9CABCA;">()</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        if</span><span> r </span><span style="color: #E6C384;">==</span><span> HV_SUCCESS </span><span style="color: #9CABCA;">{</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">            print</span><span style="color: #9CABCA;">(</span><span style="color: #98BB6C;">&quot;VM destroyed successfully!&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">        }</span><span style="color: #957FB8;"> else</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">            print</span><span style="color: #9CABCA;">(</span><span style="color: #98BB6C;">&quot;Failed to destroy VM with error: </span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">r</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">        }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    print</span><span style="color: #9CABCA;">(</span><span style="color: #98BB6C;">&quot;VM created successfully!&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">runVM</span><span style="color: #9CABCA;">()</span></span></code></pre>
+<p>If everything is set up correctly, we should get the following output:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="plain"><span class="giallo-l"><span>VM created successfully!</span></span>
+<span class="giallo-l"><span>VM destroyed successfully!</span></span></code></pre>
+<p>We have a basic project set up and ready to go.</p>
+<p>Let's focus on the lifecycle (taken from the Apple documentation):</p>
+<p><img src="https://mdgaziur001.me/blog/writing-a-vmm-hypervisor-01/hypervisor-lifecycle.png" alt="hypervisor-lifecycle.png" /></p>
+<p>Each VM starts with <code>hv_vm_create</code>. After that, memory is mapped into the physical memory of the guest from host memory
+using <code>hv_vm_map</code>. Then, for each vCPU, a new thread is created, and then, necessary calls like <code>hv_vcpu_create</code>,
+<code>hv_vcpu_run</code>, handling <code>VMEXIT</code> and eventually <code>hv_vcpu_destroy</code> are used there. This is very important, as almost every
+vCPU related function <em>must</em> be called from the thread which created the vCPU. The notable exception is <code>hv_vcpus_exit</code>,
+which can be called from any thread to kick vCPUs out of <code>hv_vcpu_run</code>; that's how the main thread can stop them. The main
+thread waits on the vCPU threads, handling any necessary conditions, and on exit it unmaps the memory and calls <code>hv_vm_destroy</code>.</p>
+<p>In HX, I decided to create abstractions for framework specific functions. I call this <code>HXPlatform</code>. It abstracts the
+raw framework calls in nice wrappers, handling errors, translating VM exits and providing type abstractions/renames.</p>
+<p>Using that, I made an abstraction called <code>hvCheck</code>:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #9CABCA;">@</span><span style="color: #957FB8;">inline</span><span style="color: #9CABCA;">(</span><span>__always</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">func</span><span style="color: #7E9CD8;"> hvCheck</span><span style="color: #9CABCA;">(</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    _</span><span> r: hv_return_t, </span><span style="color: #7E9CD8;">_</span><span> call: </span><span style="color: #9CABCA;">@</span><span style="color: #957FB8;">autoclosure</span><span style="color: #9CABCA;"> ()</span><span style="color: #E6C384;"> -&gt;</span><span style="color: #7AA89F;"> String</span><span>,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    fileID</span><span>: </span><span style="color: #7AA89F;">String</span><span style="color: #E6C384;"> =</span><span> #fileID, </span><span style="color: #7E9CD8;">line</span><span>: </span><span style="color: #7AA89F;">Int</span><span style="color: #E6C384;"> =</span><span> #line</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">)</span><span style="color: #957FB8;"> throws</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    guard</span><span> r </span><span style="color: #E6C384;">!=</span><span style="color: #D27E99;"> 0</span><span style="color: #957FB8;"> else</span><span style="color: #9CABCA;"> {</span><span style="color: #957FB8;"> return</span><span style="color: #9CABCA;"> }</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    throw</span><span style="color: #7E9CD8;"> HVError</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">code</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> r, call</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> call</span><span style="color: #9CABCA;">()</span><span style="color: #7E9CD8;">, location</span><span style="color: #9CABCA;">:</span><span style="color: #98BB6C;"> &quot;</span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">fileID</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">:</span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">line</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">public struct</span><span style="color: #7AA89F;"> HVError</span><span style="color: #9CABCA;">:</span><span style="color: #7AA89F;"> Error</span><span>, </span><span style="color: #7AA89F;">CustomStringConvertible</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public enum</span><span style="color: #7AA89F;"> Kind</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FFA066;"> error</span><span>, </span><span style="color: #FFA066;">busy</span><span>, </span><span style="color: #FFA066;">badArgument</span><span>, </span><span style="color: #FFA066;">illegalGuestState</span><span>, </span><span style="color: #FFA066;">noResources</span><span>, </span><span style="color: #FFA066;">noDevice</span><span>, </span><span style="color: #FFA066;">unsupported</span><span>, </span><span style="color: #FFA066;">denied</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">            unknown</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">hv_return_t</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public let</span><span> code: hv_return_t</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public let</span><span> call:</span><span style="color: #7AA89F;"> String</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public let</span><span> location:</span><span style="color: #7AA89F;"> String</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public var</span><span> kind: Kind </span><span style="color: #9CABCA;">{</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        switch</span><span> code </span><span style="color: #9CABCA;">{</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_ERROR</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .error</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_BUSY</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .busy</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_BAD_ARGUMENT</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .badArgument</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_ILLEGAL_GUEST_STATE</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .illegalGuestState</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_NO_RESOURCES</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .noResources</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_NO_DEVICE</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .noDevice</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_UNSUPPORTED</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .unsupported</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        case</span><span style="color: #FF5D62;"> Self</span><span>.</span><span style="color: #7E9CD8;">c</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">HV_DENIED</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span><span> .denied</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        default</span><span style="color: #E6C384;">:</span><span> .</span><span style="color: #7E9CD8;">unknown</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">code</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">        }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    public var</span><span> description:</span><span style="color: #7AA89F;"> String</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        let</span><span> hex </span><span style="color: #E6C384;">=</span><span style="color: #7AA89F;"> String</span><span style="color: #9CABCA;">(</span><span style="color: #7AA89F;">UInt32</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">bitPattern</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> code</span><span style="color: #9CABCA;">)</span><span style="color: #7E9CD8;">, radix</span><span style="color: #9CABCA;">:</span><span style="color: #D27E99;"> 16</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">        return</span><span style="color: #98BB6C;"> &quot;</span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">call</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;"> failed: </span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">kind</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;"> (0x</span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">hex</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">) at </span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">location</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">&quot;</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    private static func</span><span style="color: #7E9CD8;"> c</span><span style="color: #9CABCA;">&lt;</span><span style="color: #FF5D62;">T</span><span style="color: #9CABCA;">:</span><span style="color: #98BB6C;"> BinaryInteger</span><span style="color: #9CABCA;">&gt;(</span><span style="color: #7E9CD8;">_</span><span> v: T</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;"> -&gt;</span><span> hv_return_t </span><span style="color: #9CABCA;">{</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">        hv_return_t</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">truncatingIfNeeded</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> v</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span></code></pre>
+<p>The function takes the return value of a framework call, an autoclosure that wraps the user provided error message,
+and some default values like filename and line number. We use autoclosure to ensure that the string is only processed
+on error—just a neat little optimization.</p>
+<p>Using this function, we can wrap up everything like this:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #957FB8;">public func</span><span style="color: #7E9CD8;"> hvVMCreate</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">config</span><span>: HXPlatformVMConfig</span><span style="color: #E6C384;">?</span><span style="color: #9CABCA;">)</span><span style="color: #957FB8;"> throws</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    try</span><span style="color: #7E9CD8;"> hvCheck</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">hv_vm_create</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">config</span><span style="color: #9CABCA;">)</span><span style="color: #7E9CD8;">, </span><span style="color: #98BB6C;">&quot;hvVMCreate&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span>
+<span class="giallo-l"><span> </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">public func</span><span style="color: #7E9CD8;"> hvVMDestroy</span><span style="color: #9CABCA;">()</span><span style="color: #957FB8;"> throws</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    try</span><span style="color: #7E9CD8;"> hvCheck</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">hv_vm_destroy</span><span style="color: #9CABCA;">()</span><span style="color: #7E9CD8;">, </span><span style="color: #98BB6C;">&quot;hvVMDestroy&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span></code></pre>
+<p>We can now use <code>try-catch</code> to handle errors and ensure no error is left unchecked. Every framework call is now wrapped
+with a <code>hvCheck</code> if they potentially return any error value. We do not use the raw functions in core HX code, which I call
+<code>HXCore</code>.</p>
+<p>Let's get on with the memory mapping. In HX, each allocation is abstracted away using <code>HXHostMemory</code>, with added checks.
+It is used to allocate, write-to and deallocate a block of memory that is allocated using <code>mmap</code>. The actual allocation code
+looks like this:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #957FB8;">let</span><span> p </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> mmap</span><span style="color: #9CABCA;">(</span></span>
+<span class="giallo-l"><span style="color: #FFA066;">    nil</span><span style="color: #7E9CD8;">,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    size,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    PROT_READ </span><span style="color: #E6C384;">|</span><span style="color: #7E9CD8;"> PROT_WRITE,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    MAP_ANON </span><span style="color: #E6C384;">|</span><span style="color: #7E9CD8;"> MAP_PRIVATE,</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    -1</span><span style="color: #7E9CD8;">,</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">)</span></span></code></pre>
+<p><code>MAP_ANON</code> creates a mapping that isn't backed by any file: it's zero-filled memory backed by RAM/swap. <code>MAP_PRIVATE</code> means
+the mapping isn't shared with other processes. The real reason to use <code>mmap</code> here, though, is alignment: <code>mmap</code> always returns
+page-aligned memory (16 KiB pages on Apple Silicon), and <code>hv_vm_map</code> requires the host address and size to be page-aligned.
+On failure, <code>mmap</code> returns <code>MAP_FAILED</code>, so that's what <code>HXHostMemory</code> checks for.</p>
+<p>We then allocate and use the memory like this:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span>ram </span><span style="color: #E6C384;">=</span><span style="color: #957FB8;"> try</span><span style="color: #7E9CD8;"> HXHostMemory</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">request</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> hostMemorySize</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">try</span><span style="color: #7E9CD8;"> hvVMMap</span><span style="color: #9CABCA;">(</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    ram.base,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    ipa</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> HXMemoryMap.</span><span>ramBase</span><span style="color: #7E9CD8;">,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    size</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> ram.size,</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    flags</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> HXPlatformMemoryFlags</span><span style="color: #9CABCA;">(</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">        HV_MEMORY_READ </span><span style="color: #E6C384;">|</span><span style="color: #7E9CD8;"> HV_MEMORY_WRITE </span><span style="color: #E6C384;">|</span><span style="color: #7E9CD8;"> HV_MEMORY_EXEC</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    )</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">)</span></span></code></pre>
+<p>We map it to <code>0x4000_0000</code> on the guest physical memory with read, write and execute permissions. As we're keeping things simple
+for now, we will copy the guest code straight to the beginning of the memory, offset <code>0x0</code>, using <code>copyToMemory</code>. The guest
+code calculates the nth Fibonacci number:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #957FB8;">let</span><span> code:</span><span style="color: #9CABCA;"> [</span><span style="color: #7AA89F;">UInt8</span><span style="color: #9CABCA;">]</span><span style="color: #E6C384;"> =</span><span> [</span></span>
+<span class="giallo-l"><span style="color: #727169;">                              // uint64_t fib(void) {</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x40</span><span>, </span><span style="color: #D27E99;">0x01</span><span>, </span><span style="color: #D27E99;">0x80</span><span>, </span><span style="color: #D27E99;">0xD2</span><span>,   </span><span style="color: #727169;">//   uint64_t n = 10;            // 0x00  mov  x0, #10</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x01</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0x80</span><span>, </span><span style="color: #D27E99;">0xD2</span><span>,   </span><span style="color: #727169;">//   uint64_t a = 0;             // 0x04  mov  x1, #0</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x22</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0x80</span><span>, </span><span style="color: #D27E99;">0xD2</span><span>,   </span><span style="color: #727169;">//   uint64_t b = 1;             // 0x08  mov  x2, #1</span></span>
+<span class="giallo-l"><span style="color: #727169;">                              // loop:</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0xC0</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0xB4</span><span>,   </span><span style="color: #727169;">//   if (n == 0) goto done;      // 0x0C  cbz  x0, done</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x23</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0x02</span><span>, </span><span style="color: #D27E99;">0x8B</span><span>,   </span><span style="color: #727169;">//   uint64_t t = a + b;         // 0x10  add  x3, x1, x2</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0xE1</span><span>, </span><span style="color: #D27E99;">0x03</span><span>, </span><span style="color: #D27E99;">0x02</span><span>, </span><span style="color: #D27E99;">0xAA</span><span>,   </span><span style="color: #727169;">//   a = b;                      // 0x14  mov  x1, x2</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0xE2</span><span>, </span><span style="color: #D27E99;">0x03</span><span>, </span><span style="color: #D27E99;">0x03</span><span>, </span><span style="color: #D27E99;">0xAA</span><span>,   </span><span style="color: #727169;">//   b = t;                      // 0x18  mov  x2, x3</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x00</span><span>, </span><span style="color: #D27E99;">0x04</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0xD1</span><span>,   </span><span style="color: #727169;">//   n = n - 1;                  // 0x1C  sub  x0, x0, #1</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0xFB</span><span>, </span><span style="color: #D27E99;">0xFF</span><span>, </span><span style="color: #D27E99;">0xFF</span><span>, </span><span style="color: #D27E99;">0x17</span><span>,   </span><span style="color: #727169;">//   goto loop;                  // 0x20  b    loop</span></span>
+<span class="giallo-l"><span style="color: #727169;">                              // done:</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0xE0</span><span>, </span><span style="color: #D27E99;">0x03</span><span>, </span><span style="color: #D27E99;">0x01</span><span>, </span><span style="color: #D27E99;">0xAA</span><span>,   </span><span style="color: #727169;">//   uint64_t result = a;        // 0x24  mov  x0, x1</span></span>
+<span class="giallo-l"><span style="color: #D27E99;">    0x02</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0x00</span><span>, </span><span style="color: #D27E99;">0xD4</span><span>,   </span><span style="color: #727169;">//   hypercall(result);          // 0x28  hvc  #0   → VMM sees x0 = 55</span></span>
+<span class="giallo-l"><span style="color: #727169;">                              // }</span></span>
+<span class="giallo-l"><span>]</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">try</span><span> hxCore.</span><span style="color: #7E9CD8;">copyToMemory</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">offset</span><span style="color: #9CABCA;">:</span><span style="color: #D27E99;"> 0</span><span style="color: #7E9CD8;">, data</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> code</span><span style="color: #9CABCA;">)</span></span></code></pre>
+<p><code>HXCore.copyToMemory</code> is just a wrapper over <code>HXHostMemory.copyToMemory</code>, exposing core function to <code>HXCLI</code>. Now that we
+have code in memory, we need to create a vCPU to actually run the code. For that, I made a simple wrapper over the vCPU
+lifecycle that handles writing to register, starting vCPU, and handling VMEXIT. It also handles threading related stuff.</p>
+<p>The abstraction kind of looks like the following pseudocode:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #7E9CD8;">HXvCPU</span><span style="color: #9CABCA;">() {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    init</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">id</span><span>: </span><span style="color: #7AA89F;">Int</span><span>, </span><span style="color: #7E9CD8;">pc</span><span>: HXPlatformIPA</span><span style="color: #9CABCA;">) {</span></span>
+<span class="giallo-l"><span>        t </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> thread</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">            let</span><span> inner </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> HXvCPUInner</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">pc</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> pc</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span>            </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">            try</span><span> inner.</span><span style="color: #7E9CD8;">create</span><span style="color: #9CABCA;">()</span></span>
+<span class="giallo-l"><span>            </span></span>
+<span class="giallo-l"><span style="color: #957FB8;font-weight: bold;">            while</span><span style="color: #FFA066;"> true</span><span style="color: #9CABCA;"> {</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">                let</span><span> vmExit </span><span style="color: #E6C384;">=</span><span> inner.</span><span style="color: #7E9CD8;">run</span><span style="color: #9CABCA;">()</span></span>
+<span class="giallo-l"><span>                </span></span>
+<span class="giallo-l"><span style="color: #957FB8;">                let</span><span> exit </span><span style="color: #E6C384;">=</span><span style="color: #7E9CD8;"> handleVMExit</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">vmExit</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">                if</span><span> exit </span><span style="color: #9CABCA;">{</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">                    break</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">                }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">            }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">        }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span>    </span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    start</span><span style="color: #9CABCA;">() {</span></span>
+<span class="giallo-l"><span>        t.start</span><span style="color: #9CABCA;">()</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span>    </span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    wait</span><span style="color: #9CABCA;">() {</span></span>
+<span class="giallo-l"><span>        t.</span><span style="color: #7E9CD8;">wait</span><span style="color: #9CABCA;">()</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">    }</span></span>
+<span class="giallo-l"><span style="color: #9CABCA;">}</span></span></code></pre>
+<p><code>HXvCPUInner</code> does the actual calls to set up and run the vCPU. When <code>create</code> is called, it calls <code>hvVCPUCreate</code>, and
+sets the program counter to the address where the guest code resides. It also sets the <code>CPSR</code> to <code>0x3c5</code>, which means EL1h
+(kernel mode, using the EL1 stack pointer) with debug exceptions, SErrors, IRQs and FIQs (<code>DAIF</code>) all masked. When <code>run</code> is
+called, it blocks in <code>hvVCPURun</code> until the guest exits.
+After the vm exit, we handle the exit code accordingly. <code>HXPlatform</code> handles exit codes using <code>HXPlatformVMExit</code>. It decodes
+raw CPU exit into values like <code>cancelled</code>, <code>vTimerActivated</code>, <code>hypercall</code>, etc. What we're most interested in, is hypercalls.
+If you look back to our code, you'll see that it uses <code>hvc #0</code> to trap into the VMM. We can then use the value of the register
+<code>x0</code> to get the result of the calculation. We do the following inside the vCPU loop to get the value:</p>
+<pre class="giallo" style="color: #DCD7BA; background-color: #1F1F28;" ><code data-lang="swift"><span class="giallo-l"><span style="color: #957FB8;">case</span><span> .</span><span style="color: #7E9CD8;">hypercall</span><span style="color: #9CABCA;">(</span><span style="color: #957FB8;">let</span><span style="color: #7E9CD8;"> imm</span><span style="color: #9CABCA;">)</span><span style="color: #E6C384;">:</span></span>
+<span class="giallo-l"><span style="color: #957FB8;">    let</span><span> x0 </span><span style="color: #E6C384;">=</span><span style="color: #957FB8;"> try</span><span> vCPUInner.</span><span style="color: #7E9CD8;">getReg</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">reg</span><span style="color: #9CABCA;">:</span><span style="color: #7E9CD8;"> hxPlatformRegX0</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span style="color: #7E9CD8;">    print</span><span style="color: #9CABCA;">(</span><span style="color: #98BB6C;">&quot;guest hvc #</span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">imm</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">, x0 = </span><span style="color: #9CABCA;">\(</span><span style="color: #98BB6C;">x0</span><span style="color: #9CABCA;">)</span><span style="color: #98BB6C;">&quot;</span><span style="color: #9CABCA;">)</span></span>
+<span class="giallo-l"><span>    vmAction </span><span style="color: #E6C384;">=</span><span> .</span><span style="color: #7E9CD8;">stop</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">code</span><span style="color: #9CABCA;">:</span><span style="color: #7AA89F;"> Int</span><span style="color: #9CABCA;">(</span><span style="color: #7E9CD8;">x0</span><span style="color: #9CABCA;">))</span></span></code></pre>
+<p>With this, we get the following output:</p>
+<p><img src="https://mdgaziur001.me/blog/writing-a-vmm-hypervisor-01/fib.png" alt="fib.png" /></p>
+<p>So, we got this running. My goal with this is to boot the Linux kernel, and eventually have Debian running.
+To just get Linux printing something, we will need:</p>
+<ul>
+<li>A kernel <code>Image</code> loader that follows the arm64 boot protocol</li>
+<li>A DTB (device tree) describing the machine</li>
+<li>MMIO handling, so guest accesses to device memory trap into the VMM</li>
+<li>A PL011 UART</li>
+</ul>
+<p>To get all the way to a shell, we will also need a GIC (interrupt controller), the architected timer, PL011 interrupts and
+console input, and an initramfs. PSCI comes in for powering off, rebooting and bringing up more CPUs. All of this is already
+implemented at the time of writing, but due to time constraints, I'll cover it in the next part of this blog.</p>
+<p>The code for this blog can be found <a rel="noopener external" target="_blank" href="https://github.com/mdgaziur/HX/tree/6c1be7c34188b46c2293ecd948f845e512ed3e0f">here</a>, while
+the latest development is available <a rel="noopener external" target="_blank" href="https://github.com/mdgaziur/HX">here</a>.</p>
+
+        </div>
+    </article>
+</main>
+
+<div id="disqus_thread"></div>
+<script>
+    let post_imgs = document.querySelectorAll(".post-content > p > img");
+    for (let post_img of post_imgs) {
+        post_img.addEventListener("click", (event) => {
+            let img_src = post_img.getAttribute("src");
+            let img_alt = post_img.getAttribute("alt");
+            let modal = document.createElement("div");
+            modal.classList.add("modal");
+            modal.innerHTML = `
+                <div class="img-modal-content">
+                    <div class="img-modal-image">
+                        <img src="${img_src}" alt="${img_alt}">
+                    </div>
+                    <button class="close">&times;</button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.style.display = "block";
+            let close_btn = modal.querySelector(".close");
+
+            modal.onclick = (event) => {
+                if (event.target.className === "img-modal-content") {
+                    modal.style.display = "none";
+                    document.body.removeChild(modal);
+                }
+            };
+
+            close_btn.addEventListener("click", () => {
+                modal.style.display = "none";
+                document.body.removeChild(modal);
+            });
+        });
+    }
+</script>
+<script>
+    /**
+     *  RECOMMENDED CONFIGURATION VARIABLES: EDIT AND UNCOMMENT
+     *  THE SECTION BELOW TO INSERT DYNAMIC VALUES FROM YOUR
+     *  PLATFORM OR CMS.
+     *
+     *  LEARN WHY DEFINING THESE VARIABLES IS IMPORTANT:
+     *  https://disqus.com/admin/universalcode/#configuration-variables
+     */
+    /*
+    var disqus_config = function () {
+        // Replace PAGE_URL with your page's canonical URL variable
+        this.page.url = PAGE_URL;
+
+        // Replace PAGE_IDENTIFIER with your page's unique identifier variable
+        this.page.identifier = PAGE_IDENTIFIER;
+    };
+    */
+
+    (function() {  // REQUIRED CONFIGURATION VARIABLE: EDIT THE SHORTNAME BELOW
+        var d = document, s = d.createElement('script');
+
+        // IMPORTANT: Replace EXAMPLE with your forum shortname!
+        s.src = 'https://mdgaziur-github-io-blog.disqus.com/embed.js';
+
+        s.setAttribute('data-timestamp', +new Date());
+        (d.head || d.body).appendChild(s);
+    })();
+</script>
+<noscript>
+    Please enable JavaScript to view the
+    <a href="https://disqus.com/?ref_noscript" rel="nofollow">
+        comments powered by Disqus.
+    </a>
+</noscript>
+
+    </div>
+</body>
+</html>
