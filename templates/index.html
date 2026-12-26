@@ -1,4 +1,3 @@
-{% import "macros/post.html" as post_macro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -46,7 +45,7 @@
             <main class="post-list">
                 <div class="posts-info-container">
                     {% for post in section.pages %}
-                        {{ post_macro::post_info(post=post) }}
+                        {{ <card post={post} /> }}
                     {% endfor %}
                 </div>
             </main>
